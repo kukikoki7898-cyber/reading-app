@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title><?= appName ?></title>
+<?!= include('Styles'); ?>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <div>
+      <h1 id="appName"><?= appName ?></h1>
+      <p class="sub" id="school"></p>
+    </div>
+    <div id="whoChip"></div>
+  </div>
+</header>
+<main id="main"><div class="wrap"><div class="loading">책장을 펴는 중이에요</div></div></main>
+<div id="toast" class="toast hide" role="status" aria-live="polite"></div>
+<?!= include('Common'); ?>
+<script>
+var FORCE_SIMPLE = <?!= JSON.stringify(!!forceSimple) ?>;
+var S = { boot: null, mode: 'simple', who: null, me: null, list: null, recs: [], myLogs: [], view: 'who',
+  filters: { q: '', topic: '', word: '', type: '', activity: '' }, results: null, ext: null, book: null, detail: null, rec: null, step: 0, pick: {} };
+var TOPIC_COLOR = {};
+var main = document.getElementById('main');
+
+function grade() { return S.mode === 'login' ? (S.me && S.me.grade) : (S.who && S.who.grade); }
+function topicColor(t) { return TOPIC_COLOR[t] || '#cfc7b4'; }
+function topicIcon(t) { var x = S.boot.taxonomy.topics.filter(function (o) { return o.name === t; })[0]; return x ? x.icon : 'book'; }
+function typeIcon(t) { var x = S.boot.taxonomy.types.filter(function (o) { return o.name === t; })[0]; return x ? x.icon : 'book'; }
+function actIcon(t) { var x = S.boot.taxonomy.activities.filter(function (o) { return o.name === t; })[0]; return x ? x.icon : 'book'; }
+
+/* ---------- 시작 ---------- */
+call('api_bootstrap', FORCE_SIMPLE).then(function (b) {
+  S.boot = b; S.mode = b.mode;
+  b.taxonomy.topics.forEach(function (t) { TOPIC_COLOR[t.name] = t.color; });
+  document.getElementById('school').textContent = b.school + (b.mode === 'login' ? '' : ' · 간편 기록');
+  if (b.mode === 'login') {
+    S.me = b.me; S.list = b.list; S.recs = b.recs || []; S.myLogs = b.myLogs || [];
+    S.view = 'home';
+  }
+  render();
+  if (b.notice) toast(b.notice);
+}).catch(showError);
+
+function showError(e) {
+  main.innerHTML = '<section class="sec"><div class="wrap"><h2>앗, 문제가 생겼어요</h2><p class="muted" style="margin-top:8px">' + esc(e.message) + '</p></div></section>';
+}
+
+/* ---------- 그리기 ---------- */
+function render() {
+  renderWho();
+  var v = S.view;
+  if (v === 'who') main.innerHTML = viewWho();
+  else if (v === 'home') main.innerHTML = viewHome();
+  else if (v === 'browse') main.innerHTML = viewBrowse();
+  else if (v === 'book') main.innerHTML = viewBook();
+  else if (v === 'record') main.innerHTML = viewRecord();
+  else if (v === 'done') main.innerHTML = viewDone();
+  window.scrollTo(0, 0);
+}
+
+function renderWho() {
+  var el = document.getElementById('whoChip');
+  if (S.mode === 'login' && S.me) {
+    el.innerHTML = '<span class="chip-who">' + esc(S.me.grade + '학년 ' + S.me.cls + '반 ' + (S.me.name || '')) + '</span>';
+  } else if (S.who && S.view !== 'who') {
+    el.innerHTML = '<span class="chip-who">' + esc(S.who.grade + '학년 ' + S.who.cls + '반 ' + S.who.num + '번') +
+      '<button class="btn" data-act="change-who">바꾸기</button></span>';
+  } else el.innerHTML = '';
+}
+
+function viewWho() {
+  var p = S.pick, b = S.boot;
+  var g = p.grade, classes = g ? b.classesPerGrade[g - 1] : 0;
+  var nums = []; for (var i = 1; i <= b.maxNumber; i++) nums.push(i);
+  var tog = function (act, val, on, label) { return '<button class="tog" data-act="' + act + '" data-v="' + val + '" aria-pressed="' + (!!on) + '">' + label + '</button>'; };
+  var ready = p.grade && p.cls && p.num;
+  return '<section class="sec"><div class="wrap" style="display:grid;gap:26px;max-width:900px;margin-left:0">' +
+    '<div><h2>나는 몇 학년 몇 반 몇 번인가요?</h2><p class="muted" style="margin-top:6px">로그인 없이 바로 기록해요. 다 쓰고 나면 [다음 친구에게 넘기기]를 눌러 주세요.</p></div>' +
+    '<div class="q"><b>학년</b><div class="grid-num" style="grid-template-columns:repeat(6,minmax(0,1fr))">' +
+      [1, 2, 3, 4, 5, 6].map(function (x) { return tog('pick-grade', x, p.grade === x, x + '학년'); }).join('') + '</div></div>' +
+    (g ? '<div class="q"><b>반</b><div class="grid-num">' + range(classes).map(function (x) { return tog('pick-cls', x, p.cls === x, x + '반'); }).join('') + '</div></div>' : '') +
+    (p.cls ? '<div class="q"><b>번호</b><div class="grid-num">' + nums.map(function (x) { return tog('pick-num', x, p.num === x, x); }).join('') + '</div></div>' : '') +
+    '</div></section>' +
+    '<div class="foot"><span class="hint">' + (ready ? esc(p.grade + '학년 ' + p.cls + '반 ' + p.num + '번') : '학년, 반, 번호를 차례로 눌러요') + '</span>' +
+    '<button class="btn go" data-act="who-ok"' + (ready ? '' : ' disabled') + '>' + (ready ? '이 번호로 들어가기' : '다 고르면 눌러요') + '</button></div>';
+}
+function range(n) { var a = []; for (var i = 1; i <= n; i++) a.push(i); return a; }
+
+function shelfHtml() {
+  var g = grade(), L = S.list;
+  var head = '<div class="shelf-head"><h2>' + g + '학년 필독 책장</h2>';
+  if (L === null) {
+    return '<div class="shelf-box">' + head + '<span class="muted small">책장을 불러오는 중이에요</span></div><div class="shelf" aria-hidden="true"></div><div class="plank"></div></div>';
+  }
+  if (!L || !L.published || !L.books.length) {
+    var ghosts = range(9).map(function (i) { return '<span class="spine ghost" style="width:' + (34 + (i % 3) * 6) + 'px;height:' + (130 + (i * 37 % 50)) + 'px"></span>'; }).join('');
+    return '<div class="shelf-box">' + head + '<span class="muted small">아직 공개되지 않았어요. 부장 선생님과 사서 선생님이 고르고 있어요.</span></div>' +
+      '<div class="shelf" aria-hidden="true">' + ghosts + '</div><div class="plank"></div></div>';
+  }
+  var read = L.books.filter(function (x) { return x.status === '다 읽었어요'; }).length;
+  head += S.mode === 'login'
+    ? '<div class="meter" style="min-width:220px"><span>' + L.books.length + '권 중 ' + read + '권 읽음</span><span class="bar"><i style="width:' + Math.round(read / L.books.length * 100) + '%"></i></span></div>'
+    : '<span class="muted small">선배들이 추천하고 선생님들이 고른 ' + L.books.length + '권</span>';
+  head += '</div>';
+  var spines = L.books.map(function (bk, i) {
+    var s = seedOf(bk.id), c = topicColor(bk.topic);
+    var done = bk.status === '다 읽었어요';
+    return '<button class="spine' + (done ? ' read' : '') + '" data-act="open-book" data-id="' + esc(bk.id) + '" title="' + esc(bk.title) + '" ' +
+      'style="width:' + (38 + (s % 3) * 6) + 'px;height:' + (150 + (s % 5) * 11) + 'px;background:' + esc(c) + ';color:' + inkOn(c) + '">' +
+      '<span class="t">' + esc(bk.title) + '</span><span class="lab">' + (done ? '읽음' : (i + 1)) + '</span></button>';
+  }).join('');
+  return '<div class="shelf-box">' + head + '<div class="shelf">' + spines + '</div><div class="plank"></div></div>';
+}
+
+function topicTiles(act, selected, small) {
+  return '<div class="tiles"' + (small ? ' style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"' : '') + '>' +
+    S.boot.taxonomy.topics.map(function (t) {
+      return '<button class="tile" data-act="' + act + '" data-v="' + esc(t.name) + '" aria-pressed="' + (selected === t.name) + '" style="background:' + esc(t.color) + ';color:' + inkOn(t.color) + '">' +
+        icon(t.icon, 'big') + '<span>' + esc(t.name) + '</span></button>';
+    }).join('') + '</div>';
+}
+
+function coverHtml(bk, lg) {
+  var c = topicColor(bk.topic);
+  var inner = bk.cover ? '<img src="' + esc(bk.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : esc(bk.title);
+  return '<div class="cover' + (lg ? ' lg' : '') + '" style="background:' + esc(c) + ';color:' + inkOn(c) + '">' + inner + '</div>';
+}
+
+function bookCard(bk, extra) {
+  return '<button class="card" data-act="open-book" data-id="' + esc(bk.id) + '">' + coverHtml(bk) +
+    '<div><div class="ti">' + esc(bk.title) + '</div><div class="au">' + esc(bk.author || '') + '</div>' +
+    (bk.word ? '<div style="margin-top:8px"><span class="tag"><i style="background:' + esc(topicColor(bk.topic)) + '"></i>' + esc(bk.word) + '</span></div>' : '') +
+    (extra || '') + '</div></button>';
+}
+
+function searchBox(q) {
+  return '<form class="search" data-form="search" role="search"><label class="sr" for="q">책 찾기</label>' +
+    '<input id="q" name="q" type="search" placeholder="제목, 지은이, 궁금한 말" value="' + esc(q || '') + '" autocomplete="off" enterkeyhint="search">' +
+    '<button class="btn go" type="submit" aria-label="찾기">' + icon('search') + '<span>찾기</span></button></form>';
+}
+
+function viewHome() {
+  var tx = S.boot.taxonomy, right, logs = '';
+  if (S.mode === 'login') {
+    right = '<div><h2>너에게 추천하는 책</h2><p class="muted small" style="margin-top:4px">내가 좋아한 책과 우리 학년에 맞춰 골랐어요</p></div>' +
+      (S.recs.length ? '<div class="recs">' + S.recs.map(function (bk) {
+        return '<div class="card rec" style="cursor:default">' + coverHtml(bk) +
+          '<div><div class="ti">' + esc(bk.title) + '</div><div class="au">' + esc(bk.author || '') + '</div><div class="why">' + esc(bk.reason) + '</div></div>' +
+          '<div class="row acts" style="justify-content:flex-end"><button class="btn small" data-act="open-book" data-id="' + esc(bk.id) + '">자세히</button>' +
+          '<button class="btn small quiet" data-act="not-interested" data-id="' + esc(bk.id) + '">관심 없어요</button></div></div>';
+      }).join('') + '</div>' : '<p class="note">아직 추천할 책이 없어요. 책을 기록하면 골라 줄게요.</p>');
+    if (S.myLogs.length) logs = '<div style="margin-top:12px"><h3>올해 내가 기록한 책 ' + S.myLogs.length + '권</h3>' +
+      S.myLogs.slice(-5).reverse().map(function (l) {
+        return '<div class="log"><i style="background:' + esc(topicColor((l.words[0] && wordTopic(l.words[0])) || '')) + '"></i><div><b>' + esc(l.title) + '</b><div class="small muted">' + esc(l.status + (l.rating ? ' · 별 ' + l.rating + '개' : '')) + '</div></div>' +
+          '<button class="btn small quiet" data-act="open-book" data-id="' + esc(l.bookId) + '">다시 보기</button></div>';
+      }).join('') + '</div>';
+  } else {
+    right = '<div><h2>책의 종류로 찾기</h2><p class="muted small" style="margin-top:4px">종류를 먼저 고르고 주제로 좁혀도 같은 책이 나와요</p></div>' +
+      '<div class="grid-tog">' + tx.types.map(function (t) {
+        return '<button class="tog" data-act="browse-type" data-v="' + esc(t.name) + '">' + icon(t.icon) + esc(t.name) + '</button>';
+      }).join('') + '</div>' +
+      '<h3 style="margin-top:10px">무엇을 해 보고 싶나요?</h3><div class="grid-tog">' + tx.activities.filter(function (a) { return a.name !== '읽기만 했어요'; }).map(function (t) {
+        return '<button class="tog" data-act="browse-act" data-v="' + esc(t.name) + '">' + icon(t.icon) + esc(t.name) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="note" style="margin-top:6px">학교 계정으로 로그인하면 나에게 맞는 책을 ' + S.boot.recCount + '권 골라 줘요. 함께 쓰는 기기에서는 로그인하지 마세요.</p>';
+  }
+  return '<section class="sec"><div class="wrap">' + shelfHtml() + '</div></section>' +
+    '<section class="sec"><div class="wrap home">' +
+    '<div class="a-s"><div><h2>읽은 책 기록하기</h2><p class="muted small" style="margin-top:4px">책을 찾은 다음 [이 책 기록하기]를 눌러요</p></div>' + searchBox('') + '</div>' +
+    '<div class="a-r">' + right + '</div>' +
+    '<div class="a-t"><h3>주제로 찾기</h3>' + topicTiles('browse-topic', '') + logs + '</div>' +
+    '</div></section>';
+}
+
+function wordTopic(w) { var t = S.boot.taxonomy.topics.filter(function (o) { return o.words.indexOf(w) >= 0; })[0]; return t ? t.name : ''; }
+
+function chipRow(act, items, selected, withIcon) {
+  return '<div class="chips">' + items.map(function (it) {
+    var name = it.name || it;
+    return '<button class="tog" data-act="' + act + '" data-v="' + esc(name) + '" aria-pressed="' + (selected === name) + '">' + (withIcon && it.icon ? icon(it.icon) : '') + esc(name) + '</button>';
+  }).join('') + '</div>';
+}
+
+function viewBrowse() {
+  var f = S.filters, tx = S.boot.taxonomy;
+  var topic = tx.topics.filter(function (t) { return t.name === f.topic; })[0];
+  var list = S.results;
+  var res = list === null ? '<div class="loading">찾는 중이에요</div>' :
+    (list.length ? '<p class="muted small">' + list.length + '권을 찾았어요</p><div class="cards">' + list.map(function (b) { return bookCard(b); }).join('') + '</div>'
+      : '<p class="note">조건에 맞는 책이 아직 없어요. 다른 주제를 눌러 보거나 아래에서 인터넷으로 찾아요.</p>');
+  var ext = '';
+  if (S.ext) {
+    ext = S.ext.loading ? '<div class="loading">인터넷에서 찾는 중이에요</div>' :
+      (S.ext.error ? '<p class="note">' + esc(S.ext.error) + '</p>' : '') +
+      (S.ext.items && S.ext.items.length ? '<div class="cards">' + S.ext.items.map(function (it, i) {
+        return '<div class="card" style="cursor:default">' + coverHtml({ title: it.title, cover: it.cover, topic: '' }) +
+          '<div><div class="ti">' + esc(it.title) + '</div><div class="au">' + esc(it.author + (it.publisher ? ' · ' + it.publisher : '')) + '</div>' +
+          '<button class="btn small go" style="margin-top:10px" data-act="ext-add" data-i="' + i + '">이 책 기록하기</button></div></div>';
+      }).join('') + '</div>' : (S.ext.error ? '' : '<p class="note">인터넷에서도 못 찾았어요. 아래에 직접 적어 주세요.</p>'));
+  }
+  return '<section class="sec"><div class="wrap" style="display:grid;gap:18px">' +
+    '<div class="row"><button class="btn quiet" data-act="home">' + icon('back') + '처음으로</button></div>' +
+    searchBox(f.q) +
+    '<div class="filters" style="display:grid;gap:14px"><div class="q"><b>관심 주제</b>' + chipRow('f-topic', tx.topics.map(function (t) { return { name: t.name, icon: t.icon }; }), f.topic, true) + '</div>' +
+    (topic ? '<div class="q"><b>' + esc(topic.name) + ' 중에서</b>' + chipRow('f-word', topic.words, f.word) + '</div>' : '') +
+    '<div class="q"><b>책의 종류</b>' + chipRow('f-type', tx.types, f.type, true) + '</div>' +
+    '<div class="q"><b>활동</b>' + chipRow('f-act', tx.activities.filter(function (a) { return a.name !== '읽기만 했어요'; }), f.activity, true) + '</div></div>' +
+    '<div style="display:grid;gap:12px">' + res + '</div>' +
+    '<div style="border-top:2px solid var(--line);padding-top:18px;display:grid;gap:12px"><h3>찾는 책이 없나요?</h3>' +
+    '<div class="row"><button class="btn" data-act="ext-search"' + (f.q ? '' : ' disabled') + '>' + icon('globe') + '“' + esc(f.q || '제목') + '” 인터넷에서 찾기</button></div>' + ext +
+    '<form data-form="manual" style="display:grid;gap:10px;max-width:560px"><div><label class="lbl" for="mt">책 제목</label><input class="field" id="mt" name="title" required maxlength="200"></div>' +
+    '<div><label class="lbl" for="ma">지은이</label><input class="field" id="ma" name="author" maxlength="100"></div>' +
+    '<div><button class="btn" type="submit">' + icon('plus') + '직접 적어서 추가하기</button></div></form></div>' +
+    '</div></section>';
+}
+
+function viewBook() {
+  var d = S.detail;
+  if (!d) return '<section class="sec"><div class="wrap"><div class="loading">책을 꺼내는 중이에요</div></div></section>';
+  var b = d.book, g = grade();
+  var mine = S.myLogs.filter(function (l) { return l.bookId === b.id; })[0];
+  var isRec = S.recs.some(function (r) { return r.id === b.id; });
+  var tags = [];
+  if (b.word) tags.push('<span class="tag"><i style="background:' + esc(topicColor(b.topic)) + '"></i>' + esc(b.topic + ' → ' + b.word) + '</span>');
+  if (b.type) tags.push('<span class="tag">' + esc(b.type) + '</span>');
+  b.acts.forEach(function (a) { if (a !== '읽기만 했어요') tags.push('<span class="tag">' + esc(a) + '</span>'); });
+  if (b.gmin) tags.push('<span class="tag">' + esc(b.gmin + (b.gmax && b.gmax !== b.gmin ? '–' + b.gmax : '') + '학년 추천') + '</span>');
+  var reasons = d.reasons.length ? d.reasons.map(function (r) {
+    return '<div class="quote"><p>' + esc(r.text) + '</p><div class="who">' + esc(r.who) + '<button class="link" data-act="report" data-id="' + esc(r.id) + '">신고</button></div></div>';
+  }).join('') : '<p class="muted">아직 선배 추천이 없어요. 다 읽고 나서 내년 후배에게 추천해 줄래요?</p>';
+  var comments = d.comments.map(function (r) {
+    return '<div class="quote"><p>' + esc(r.text) + '</p><div class="who">' + esc(r.who + (r.stars ? ' · 별 ' + r.stars + '개' : '')) + '<button class="link" data-act="report" data-id="' + esc(r.id) + '">신고</button></div></div>';
+  }).join('');
+  return '<section class="sec"><div class="wrap" style="display:grid;gap:32px">' +
+    '<div class="row"><button class="btn quiet" data-act="back">' + icon('back') + '뒤로</button></div>' +
+    '<div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(16px,3vw,32px);align-items:start">' + coverHtml(b, true) +
+    '<div style="display:grid;gap:12px"><h1 style="font-size:clamp(26px,4vw,40px)">' + esc(b.title) + '</h1>' +
+    '<p class="muted">' + esc([b.author, b.publisher].filter(String).join(' · ')) + '</p>' +
+    '<div class="chips">' + tags.join('') + '</div>' +
+    (d.readers ? '<p class="small muted">우리 학교 친구 ' + d.readers + '명이 기록했어요</p>' : '') +
+    '<div class="row" style="margin-top:4px"><button class="btn go" data-act="start-record" data-id="' + esc(b.id) + '">' + icon('pencil') + (mine ? '내 기록 고치기' : '이 책 기록하기') + '</button>' +
+    (isRec ? '<button class="btn quiet" data-act="not-interested" data-id="' + esc(b.id) + '">관심 없어요</button>' : '') + '</div></div></div>' +
+    '<div class="split"><div style="display:grid;gap:12px;align-content:start"><h2>선배가 추천한 이유</h2>' + reasons + '</div>' +
+    '<div style="display:grid;gap:12px;align-content:start"><h2>친구들의 한 줄 감상</h2>' + (comments || '<p class="muted">공개한 감상이 아직 없어요.</p>') + '</div></div>' +
+    '</div></section>';
+}
+
+/* ---------- 기록 카드 ---------- */
+var STEPS = ['읽기', '이야기', '종류', '활동', '마무리'];
+var REASON_CHIPS = ['웃겨요', '궁금한 게 풀려요', '그림이 멋져요', '마음이 따뜻해져요', '끝까지 손에 땀이 나요', '따라 해 보고 싶어요'];
+
+function startRecord(b) {
+  var mine = S.myLogs.filter(function (l) { return l.bookId === b.id; })[0];
+  S.book = b; S.step = 0;
+  S.rec = mine ? {
+    status: mine.status, when: 'today', rating: mine.rating, comment: mine.comment, words: mine.words.slice(), topic: wordTopic(mine.words[0]) || '',
+    type: mine.type, acts: mine.acts.slice(), recommend: mine.recommend, reason: mine.reason, scope: mine.scope || '나와 선생님', suggested: false
+  } : {
+    status: '', when: 'today', rating: null, comment: '', words: b.word ? [b.word] : [], topic: b.topic || '',
+    type: b.type || '', acts: b.acts.slice(), recommend: false, reason: '', scope: '나와 선생님', suggested: !!(b.word || b.type)
+  };
+  S.view = 'record'; render();
+}
+
+function stepOk(i) {
+  var r = S.rec;
+  if (i === 0) return r.status ? '' : '다 읽었는지 골라 주세요';
+  if (i === 1) return r.words.length ? '' : '어떤 이야기인지 하나 이상 골라 주세요';
+  if (i === 2) return r.type ? '' : '책의 종류를 골라 주세요';
+  if (i === 3) return r.acts.length ? '' : '한 활동을 골라 주세요';
+  if (i === 4) return (r.rating || r.comment.trim()) ? '' : '별점을 고르거나 한 줄 감상을 써 주세요';
+  return '';
+}
+
+function viewRecord() {
+  var b = S.book, r = S.rec, i = S.step, tx = S.boot.taxonomy;
+  var steps = '<div class="steps" aria-label="단계">' + STEPS.map(function (s, k) {
+    return '<span class="' + (k === i ? 'on' : (k < i ? 'done' : '')) + '"' + (k === i ? ' aria-current="step"' : '') + '>' + (k + 1) + '. ' + s + '</span>';
+  }).join('') + '</div>';
+  var body = '';
+  var tog = function (act, val, on, label, ic) { return '<button class="tog" data-act="' + act + '" data-v="' + esc(val) + '" aria-pressed="' + (!!on) + '">' + (ic ? icon(ic) : '') + esc(label) + '</button>'; };
+  if (i === 0) {
+    body = '<h2>책을 다 읽었나요?</h2><div class="grid-tog">' +
+      tog('r-status', '다 읽었어요', r.status === '다 읽었어요', '다 읽었어요', 'check') + tog('r-status', '읽는 중', r.status === '읽는 중', '읽는 중이에요', 'book') +
+      tog('r-status', '그만 읽었어요', r.status === '그만 읽었어요', '그만 읽었어요', 'back') + '</div>' +
+      (r.status === '다 읽었어요' ? '<div class="q"><b>언제 다 읽었나요?</b><div class="chips">' +
+        tog('r-when', 'today', r.when === 'today', '오늘') + tog('r-when', 'yesterday', r.when === 'yesterday', '어제') + tog('r-when', 'earlier', r.when === 'earlier', '그 전에') + '</div></div>' : '') +
+      '<div class="q"><b>별점</b><div class="stars" role="group" aria-label="별점">' + range(5).map(function (k) {
+        return '<button class="star" data-act="r-star" data-v="' + k + '" aria-pressed="' + (!!r.rating && k <= r.rating) + '" aria-label="별 ' + k + '개"><svg viewBox="0 0 24 24">' + ICONS.star.replace('<path', '<path') + '</svg></button>';
+      }).join('') + '</div><span class="hint">한 번 더 누르면 지워져요</span></div>';
+  } else if (i === 1) {
+    var topic = tx.topics.filter(function (t) { return t.name === r.topic; })[0];
+    body = '<h2>어떤 이야기였나요?</h2>' +
+      (r.suggested ? '<p class="hint">친구들이 많이 고른 것을 미리 골라 두었어요. 바꿔도 돼요.</p>' : '') +
+      (r.words.length ? '<div class="q"><b>고른 말 (' + r.words.length + '/2)</b><div class="chips">' + r.words.map(function (w) {
+        return '<button class="tog" aria-pressed="true" data-act="r-word" data-v="' + esc(w) + '">' + esc(w) + ' ✕</button>';
+      }).join('') + '</div></div>' : '<p class="hint">주제를 누르고, 그 안에서 맞는 말을 한두 개 골라요</p>') +
+      topicTiles('r-topic', r.topic, true) +
+      (topic ? '<div class="q"><b>' + esc(topic.name) + ' 중에서</b><div class="chips">' + topic.words.map(function (w) {
+        return '<button class="tog" data-act="r-word" data-v="' + esc(w) + '" aria-pressed="' + (r.words.indexOf(w) >= 0) + '">' + esc(w) + '</button>';
+      }).join('') + '</div></div>' : '');
+  } else if (i === 2) {
+    body = '<h2>어떤 책이었나요?</h2><div class="grid-tog">' + tx.types.map(function (t) { return tog('r-type', t.name, r.type === t.name, t.name, t.icon); }).join('') + '</div>';
+  } else if (i === 3) {
+    body = '<h2>책을 읽고 무엇을 했나요?</h2><p class="hint">여러 개 골라도 돼요</p><div class="grid-tog">' +
+      tx.activities.map(function (t) { return tog('r-act', t.name, r.acts.indexOf(t.name) >= 0, t.name, t.icon); }).join('') + '</div>';
+  } else {
+    var max = S.boot.maxComment;
+    body = '<h2>마지막으로 한마디</h2>' +
+      '<div class="q"><label class="lbl" for="cm" style="margin:0">한 줄 감상 ' + (r.rating ? '(안 써도 돼요)' : '') + '</label>' +
+      '<textarea class="field" id="cm" rows="2" maxlength="' + max + '" placeholder="가장 기억에 남는 장면은?">' + esc(r.comment) + '</textarea>' +
+      '<span class="hint" id="cmn">' + r.comment.length + '/' + max + '</span></div>' +
+      '<div class="q"><b>한 줄 감상을 누가 볼까요?</b><div class="chips">' + tog('r-scope', '나와 선생님', r.scope === '나와 선생님', '나와 선생님만') + tog('r-scope', '우리 학교', r.scope === '우리 학교', '우리 학교 친구들도') + '</div></div>' +
+      (r.status === '다 읽었어요' ? '<div class="q" style="background:var(--paper);border-radius:14px;padding:14px">' +
+        '<label class="switch"><input type="checkbox" id="recsw"' + (r.recommend ? ' checked' : '') + ' data-act="r-recommend">내년 ' + grade() + '학년 후배에게 추천할래요</label>' +
+        (r.recommend ? '<span class="hint">추천 이유는 이름 없이 “작년 ' + grade() + '학년 선배”로 보여요</span>' +
+          '<div class="chips">' + REASON_CHIPS.map(function (c) { return '<button class="tog" data-act="r-reason-chip" data-v="' + esc(c) + '" aria-pressed="' + (r.reason.indexOf(c) >= 0) + '">' + esc(c) + '</button>'; }).join('') + '</div>' +
+          '<input class="field" id="rs" maxlength="' + max + '" placeholder="추천하는 이유 (안 써도 돼요)" value="' + esc(r.reason) + '">' : '') + '</div>' : '');
+  }
+  var val = function (x) { return x ? '<dd>' + esc(x) + '</dd>' : '<dd class="empty">아직</dd>'; };
+  var summary = '<aside class="summary" aria-label="지금까지 고른 것"><h3>내 기록 카드</h3><dl>' +
+    '<dt>읽기</dt>' + val(r.status + (r.status === '다 읽었어요' ? ' · ' + ({ today: '오늘', yesterday: '어제', earlier: '그 전에' }[r.when] || '') : '')) +
+    '<dt>별점</dt>' + (r.rating ? '<dd style="color:#f2a900">' + '★★★★★'.slice(0, r.rating) + '<span style="color:var(--line)">' + '★★★★★'.slice(r.rating) + '</span></dd>' : val('')) +
+    '<dt>이야기</dt>' + val(r.words.join(', ')) + '<dt>종류</dt>' + val(r.type) + '<dt>활동</dt>' + val(r.acts.join(', ')) +
+    '<dt>후배 추천</dt>' + val(r.recommend ? '추천해요' : '') + '</dl>' +
+    '<p class="hint">' + (S.mode === 'login' ? '저장하면 다음에 읽을 책을 새로 골라 줘요.' : esc(S.who.grade + '학년 ' + S.who.cls + '반 ' + S.who.num + '번') + '으로 저장돼요.') + '</p></aside>';
+  var err = '';
+  return '<section class="sec"><div class="wrap rec-wrap">' +
+    '<div class="libcard"><div class="libcard-top">' + coverHtml(b) + '<div><div class="small muted">독서 기록 카드</div><h3>' + esc(b.title) + '</h3><div class="small muted">' + esc(b.author || '') + '</div></div></div>' +
+    steps + '<div class="step">' + body + '</div>' +
+    '<div class="foot"><button class="btn quiet" data-act="r-prev">' + icon('back') + (i ? '이전' : '그만두기') + '</button>' +
+    '<span class="err" id="rerr" aria-live="polite">' + err + '</span>' +
+    '<button class="btn go" data-act="r-next">' + (i < STEPS.length - 1 ? '다음' : '저장하기') + '</button></div></div>' + summary + '</div></section>';
+}
+
+function viewDone() {
+  var d = S.done || {};
+  var recs = S.mode === 'login' && S.recs.length ? '<div style="display:grid;gap:12px"><h2>다음엔 이 책 어때요?</h2><div class="cards">' +
+    S.recs.slice(0, 3).map(function (b) { return bookCard(b, '<div class="why">' + esc(b.reason) + '</div>'); }).join('') + '</div></div>' : '';
+  return '<section class="sec"><div class="wrap" style="display:grid;gap:26px">' +
+    '<div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:center">' +
+    '<div class="stamp" role="img" aria-label="기록 완료">기록 완료<small>' + esc(new Date().toLocaleDateString('ko-KR')) + '</small></div>' +
+    '<div style="display:grid;gap:10px"><h2>' + esc(d.title || '') + '</h2><p>' + (d.updated ? '기록을 고쳤어요.' : '독서 기록 카드에 도장을 찍었어요.') +
+    (d.recommend ? ' 내년 ' + grade() + '학년 후배에게 추천했어요.' : '') + '</p>' +
+    '<div class="row"><button class="btn go" data-act="home">다른 책 기록하기</button>' +
+    (S.mode === 'simple' ? '<button class="btn" data-act="next-friend">다음 친구에게 넘기기</button>' : '') + '</div></div></div>' +
+    recs + '</div></section>';
+}
+
+/* ---------- 동작 ---------- */
+function runSearch() {
+  S.results = null; S.ext = null; render();
+  var f = S.filters;
+  call('api_search', { q: f.q, topic: f.topic, word: f.word, type: f.type, activity: f.activity }).then(function (list) {
+    S.results = list; if (S.view === 'browse') render();
+  }).catch(function (e) { toast(e.message); S.results = []; render(); });
+}
+
+function browse(patch) {
+  S.filters = Object.assign({ q: '', topic: '', word: '', type: '', activity: '' }, patch);
+  S.view = 'browse'; runSearch();
+}
+
+function openBook(id) {
+  S.prevView = S.view === 'book' ? S.prevView : S.view;
+  S.detail = null; S.view = 'book'; render();
+  call('api_bookDetail', id, grade()).then(function (d) { S.detail = d; if (S.view === 'book') render(); })
+    .catch(function (e) { toast(e.message); S.view = S.prevView || 'home'; render(); });
+}
+
+function loadList() {
+  S.list = null;
+  call('api_gradeList', grade()).then(function (l) { S.list = l; if (S.view === 'home') render(); }).catch(function () { S.list = { published: false, books: [] }; render(); });
+}
+
+function save() {
+  var r = S.rec, btn = main.querySelector('[data-act=r-next]');
+  if (btn) { btn.disabled = true; btn.textContent = '저장하는 중'; }
+  call('api_saveLog', {
+    mode: S.mode, who: S.who, bookId: S.book.id, status: r.status, finishedOn: r.when, rating: r.rating, comment: r.comment,
+    words: r.words, type: r.type, acts: r.acts, recommend: r.recommend, reason: r.reason, scope: r.scope
+  }).then(function (res) {
+    S.done = { title: res.title, updated: res.updated, recommend: r.recommend && r.status === '다 읽었어요' };
+    if (res.recs) S.recs = res.recs;
+    if (res.myLogs) S.myLogs = res.myLogs;
+    if (S.mode === 'login' && S.list && S.list.books) S.list.books.forEach(function (b) { if (b.id === S.book.id) b.status = r.status; });
+    S.view = 'done'; render();
+  }).catch(function (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '저장하기'; }
+    var el = document.getElementById('rerr'); if (el) el.textContent = e.message;
+  });
+}
+
+document.addEventListener('submit', function (ev) {
+  var f = ev.target.getAttribute('data-form');
+  if (!f) return;
+  ev.preventDefault();
+  if (f === 'search') {
+    var q = ev.target.q.value.trim();
+    browse({ q: q, topic: S.view === 'browse' ? S.filters.topic : '', type: S.view === 'browse' ? S.filters.type : '', activity: S.view === 'browse' ? S.filters.activity : '' });
+  } else if (f === 'manual') {
+    var title = ev.target.title.value.trim();
+    if (!title) return;
+    call('api_addBook', { title: title, author: ev.target.author.value.trim() }).then(function (res) {
+      return call('api_bookDetail', res.id, grade());
+    }).then(function (d) { startRecord(d.book); }).catch(function (e) { toast(e.message); });
+  }
+});
+
+document.addEventListener('input', function (ev) {
+  if (ev.target.id === 'cm') { S.rec.comment = ev.target.value; var n = document.getElementById('cmn'); if (n) n.textContent = ev.target.value.length + '/' + S.boot.maxComment; }
+  if (ev.target.id === 'rs') S.rec.reason = ev.target.value;
+});
+
+document.addEventListener('change', function (ev) {
+  if (ev.target.id === 'recsw') { S.rec.recommend = ev.target.checked; render(); var sw = document.getElementById('recsw'); if (sw) sw.focus(); }
+});
+
+document.addEventListener('click', function (ev) {
+  var el = ev.target.closest('[data-act]');
+  if (!el || el.disabled || el.tagName === 'INPUT') return;
+  var a = el.getAttribute('data-act'), v = el.getAttribute('data-v'), id = el.getAttribute('data-id');
+  var r = S.rec, f = S.filters;
+  switch (a) {
+    case 'pick-grade': S.pick = { grade: Number(v) }; render(); break;
+    case 'pick-cls': S.pick.cls = Number(v); delete S.pick.num; render(); break;
+    case 'pick-num': S.pick.num = Number(v); render(); break;
+    case 'who-ok': S.who = { grade: S.pick.grade, cls: S.pick.cls, num: S.pick.num }; S.view = 'home'; render(); loadList(); break;
+    case 'change-who': case 'next-friend': S.who = null; S.pick = {}; S.list = null; S.view = 'who'; render(); break;
+    case 'home': S.view = 'home'; render(); break;
+    case 'back': S.view = S.prevView && S.prevView !== 'book' ? S.prevView : 'home'; render(); break;
+    case 'browse-topic': browse({ topic: v }); break;
+    case 'browse-type': browse({ type: v }); break;
+    case 'browse-act': browse({ activity: v }); break;
+    case 'f-topic': f.topic = f.topic === v ? '' : v; f.word = ''; runSearch(); break;
+    case 'f-word': f.word = f.word === v ? '' : v; runSearch(); break;
+    case 'f-type': f.type = f.type === v ? '' : v; runSearch(); break;
+    case 'f-act': f.activity = f.activity === v ? '' : v; runSearch(); break;
+    case 'open-book': openBook(id); break;
+    case 'ext-search':
+      S.ext = { loading: true }; render();
+      call('api_externalSearch', f.q).then(function (res) { S.ext = res; render(); }).catch(function (e) { S.ext = { error: e.message, items: [] }; render(); });
+      break;
+    case 'ext-add':
+      var it = S.ext.items[Number(el.getAttribute('data-i'))];
+      el.disabled = true;
+      (it.existingId ? Promise.resolve({ id: it.existingId }) : call('api_addBook', it))
+        .then(function (res) { return call('api_bookDetail', res.id, grade()); })
+        .then(function (d) { startRecord(d.book); }).catch(function (e) { el.disabled = false; toast(e.message); });
+      break;
+    case 'start-record': startRecord(S.detail.book); break;
+    case 'not-interested':
+      el.disabled = true;
+      call('api_recReaction', id, '관심 없어요').then(function (recs) { S.recs = recs; toast('이 책은 다시 추천하지 않을게요'); if (S.view === 'book') S.view = 'home'; render(); })
+        .catch(function (e) { el.disabled = false; toast(e.message); });
+      break;
+    case 'report':
+      if (!confirm('이 글을 선생님께 신고할까요?')) return;
+      call('api_report', id, '부적절한 내용', S.who).then(function () { toast('선생님께 알렸어요. 고마워요.'); }).catch(function (e) { toast(e.message); });
+      break;
+    case 'r-status': r.status = v; if (v !== '다 읽었어요') r.recommend = false; render(); break;
+    case 'r-when': r.when = v; render(); break;
+    case 'r-star': var k = Number(v); r.rating = r.rating === k ? null : k; render(); break;
+    case 'r-topic': r.topic = r.topic === v ? '' : v; render(); break;
+    case 'r-word':
+      r.suggested = false;
+      var at = r.words.indexOf(v);
+      if (at >= 0) r.words.splice(at, 1);
+      else if (r.words.length >= 2) { toast('두 개까지 고를 수 있어요'); return; }
+      else r.words.push(v);
+      render(); break;
+    case 'r-type': r.type = v; render(); break;
+    case 'r-act':
+      var only = '읽기만 했어요';
+      var j = r.acts.indexOf(v);
+      if (j >= 0) r.acts.splice(j, 1);
+      else if (v === only) r.acts = [only];
+      else { r.acts = r.acts.filter(function (x) { return x !== only; }); r.acts.push(v); }
+      render(); break;
+    case 'r-scope': r.scope = v; render(); break;
+    case 'r-reason-chip':
+      if (r.reason.indexOf(v) >= 0) r.reason = r.reason.replace(v, '').replace(/\s{2,}/g, ' ').trim();
+      else r.reason = (r.reason ? r.reason.trim() + ' ' : '') + v;
+      render(); break;
+    case 'r-prev':
+      if (S.step === 0) { S.view = 'book'; if (!S.detail || S.detail.book.id !== S.book.id) openBook(S.book.id); else render(); }
+      else { S.step--; render(); }
+      break;
+    case 'r-next':
+      var msg = stepOk(S.step);
+      if (msg) { document.getElementById('rerr').textContent = msg; return; }
+      if (S.step < STEPS.length - 1) { S.step++; render(); } else save();
+      break;
+  }
+});
+</script>
+</body>
+</html>
