@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 require('./fake-gas.js');
 const dir = path.join(__dirname, '..', 'apps-script');
-['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'Setup.gs'].forEach(f => vm.runInThisContext(fs.readFileSync(path.join(dir, f), 'utf8'), { filename: f }));
+['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'SeedBooks.gs', 'Setup.gs'].forEach(f => vm.runInThisContext(fs.readFileSync(path.join(dir, f), 'utf8'), { filename: f }));
 
 let pass = 0, fail = 0;
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.log('  ✗ ' + msg); } };
@@ -17,6 +17,27 @@ ok(!FAKE.ss.getSheetByName('시트1'), '빈 시트1 지움');
 ok(rows_('관심 주제').length === 12 && rows_('아이 말').length === 83, '관심 주제 12개, 아이 말 83개: ' + rows_('아이 말').length);
 const cfg = config_();
 ok(cfg.year === 2027 && cfg.classesPerGrade.join() === '4,4,4,4,4,4' && cfg.listSize === 20, '설정 읽기');
+
+console.log('1-1. 궁동초 필독 목록 처음 값');
+ok(cfg.schoolName === '궁동초등학교', '학교 이름: ' + cfg.schoolName);
+ok(rows_('책').length === 166 && rows_('책 분류').length === 166, '책 166권(두 학년에 같은 책 1권): ' + rows_('책').length);
+ok(rows_('책').every(b => /^97[89]\d{10}$/.test(String(b['ISBN'])) && b['표지 URL'] && b['등록 방식'] === '학교 필독 목록'), '모든 책에 ISBN·표지');
+const seededCls = rows_('책 분류');
+ok(seededCls.every(c => taxonomy_().wordTopic[c['대표 아이 말']] === c['대표 관심 주제'] && c['사서가 고침'] === 'Y'), '대표 아이 말은 앱의 아이 말, 사서가 고침 Y');
+ok(seededCls.every(c => splitList_(c['함께 볼 아이 말']).every(w => taxonomy_().wordTopic[w])), '함께 볼 아이 말도 앱의 아이 말');
+const pubLists = rows_('필독 목록').filter(l => l['상태'] === '공개' && Number(l['공개 학년도']) === 2027);
+ok(pubLists.map(l => l['학년']).join() === '1,2,3,4,5,6', '학년별 공개 목록 6개');
+ok([40, 40, 22, 25, 20, 20].every((n, i) => gradeList_(i + 1, []).books.length === n), '학년별 권수 40·40·22·25·20·20');
+ok(gradeList_(1, []).books[0].title === '강아지똥' && gradeList_(6, []).books[19].title === '열세 살의 덩크 슛', '학교 목록 순서 그대로');
+const fence = rows_('책').filter(b => b['제목'] === '담을 넘은 아이');
+ok(fence.length === 1 && gradeList_(5, []).books[1].id === gradeList_(6, []).books[17].id, '5·6학년 같은 책은 한 권으로');
+ok(api_search({ q: '똥푸' }).some(b => b.title === '쿵푸 아니고 똥푸'), '함께 찾을 말로 찾기');
+ok(api_search({ q: '구제역' }).length === 2, '함께 찾을 말 "구제역" → 2권');
+setup();
+ok(rows_('책').length === 166 && rows_('필독 목록 도서').length === 167, '다시 실행해도 두 번 넣지 않음');
+// 아래 시험은 빈 책장에서 시작한다
+['책', '책 분류', '필독 목록', '필독 목록 도서'].forEach(n => replaceAll_(n, []));
+clearCache_();
 
 // 사용자: 예시 줄 대신 시험 명단
 replaceAll_('사용자', [

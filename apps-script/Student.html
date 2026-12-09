@@ -127,8 +127,9 @@ function topicTiles(act, selected, small) {
 
 function coverHtml(bk, lg) {
   var c = topicColor(bk.topic);
-  var inner = bk.cover ? '<img src="' + esc(bk.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : esc(bk.title);
-  return '<div class="cover' + (lg ? ' lg' : '') + '" style="background:' + esc(c) + ';color:' + inkOn(c) + '">' + inner + '</div>';
+  // 표지를 못 불러오면 제목 표지로 바꾼다
+  var inner = bk.cover ? '<img src="' + esc(bk.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.textContent=this.parentNode.getAttribute(\'data-t\')">' : esc(bk.title);
+  return '<div class="cover' + (lg ? ' lg' : '') + '" data-t="' + esc(bk.title) + '" style="background:' + esc(c) + ';color:' + inkOn(c) + '">' + inner + '</div>';
 }
 
 function bookCard(bk, extra) {

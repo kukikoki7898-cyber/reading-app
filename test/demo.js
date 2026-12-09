@@ -4,7 +4,7 @@ const root = path.join(__dirname, '..'), dir = path.join(root, 'apps-script'), o
 fs.mkdirSync(out, { recursive: true });
 const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
 const t = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
-const GS = ['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'Setup.gs'];
+const GS = ['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'SeedBooks.gs', 'Setup.gs'];
 const runner = `<script>
 window.confirm = function () { return true; };
 staff_exportList = staff_exportLogs = function () { throw new Error('체험판에서는 파일을 만들지 않아요. 학교에 배포하면 드라이브에 PDF·엑셀이 생겨요.'); };

@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const dir = path.join(__dirname, '..', 'apps-script'), out = path.join(__dirname, 'out');
 fs.mkdirSync(out, { recursive: true });
 const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
-const GS = ['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'Setup.gs'];
+const GS = ['Schema.gs', 'Db.gs', 'Code.gs', 'Books.gs', 'Logs.gs', 'Recommend.gs', 'Lists.gs', 'Dashboard.gs', 'Export.gs', 'SeedBooks.gs', 'Setup.gs'];
 const runner = `<script>
 window.google = { script: { run: (function () { var s, f; var r = new Proxy({}, { get: function (t, k) {
   if (k === 'withSuccessHandler') return function (h) { s = h; return r; };
@@ -67,7 +67,7 @@ function build(page, opts) {
     await p.click('.spine >> nth=4'); await p.waitForTimeout(500);
     await p.click('[data-act=start-record]');
     await p.click('[data-act=r-status][data-v="다 읽었어요"]'); await p.click('[data-act=r-star][data-v="5"]');
-    for (let i = 0; i < 4; i++) { await p.click('[data-act=r-next]'); await p.waitForTimeout(100); }
+    for (let i = 0; i < 4; i++) { if (i === 3) await p.click('[data-act=r-act][data-v="읽기만 했어요"]'); await p.click('[data-act=r-next]'); await p.waitForTimeout(100); }
     await p.check('#recsw'); await p.waitForTimeout(100);
     await p.click('[data-act=r-reason-chip] >> nth=1');
   });
@@ -75,7 +75,7 @@ function build(page, opts) {
     await p.click('.spine >> nth=4'); await p.waitForTimeout(500);
     await p.click('[data-act=start-record]');
     await p.click('[data-act=r-status][data-v="다 읽었어요"]'); await p.click('[data-act=r-star][data-v="5"]');
-    for (let i = 0; i < 4; i++) { await p.click('[data-act=r-next]'); await p.waitForTimeout(100); }
+    for (let i = 0; i < 4; i++) { if (i === 3) await p.click('[data-act=r-act][data-v="읽기만 했어요"]'); await p.click('[data-act=r-next]'); await p.waitForTimeout(100); }
     await p.click('[data-act=r-next]'); await p.waitForTimeout(800);
   });
   await shoot('dash-teacher-desktop', 'Staff', { as: 'tch3@s.kr', full: true }, desk, async p => {

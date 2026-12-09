@@ -21,6 +21,7 @@ var TEXT_COLS_ = { '설정': ['값'], '책': ['ISBN'] };
 
 function setup() {
   var ss = ss_();
+  schoolSeed_(seedYear_(ss));
   var order = Object.keys(SCHEMA);
   order.forEach(function (name, idx) {
     var headers = SCHEMA[name];
@@ -61,6 +62,14 @@ function setup() {
   });
   clearCache_();
   try { SpreadsheetApp.getUi().alert('설정을 마쳤어요. 노란 탭은 선생님이 채우고, 회색 탭은 앱이 씁니다.'); } catch (e) { /* 편집기에서 실행 */ }
+}
+
+/** 학교 필독 목록을 넣을 학년도: 설정 탭이 이미 있으면 그 값, 없으면 처음 값. */
+function seedYear_(ss) {
+  var sh = ss.getSheetByName('설정');
+  var rows = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues() : SEED['설정'];
+  var y = rows.filter(function (r) { return String(r[0]) === '현재 학년도'; })[0];
+  return Number(y && y[1]) || new Date().getFullYear();
 }
 
 /** 드롭다운: 역할, 아이 말, 종류, Y 칸. */
