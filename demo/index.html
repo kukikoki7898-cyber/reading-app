@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리 학년 책장 체험판</title>
+<meta name="claude:search" content="초등학교 독서 기록 앱 '우리 학년 책장'의 체험판입니다. 위쪽 띠에서 로그인 학생, 간편 기록 학생, 담임, 학년 부장, 사서교사를 골라 각자의 화면을 직접 눌러 볼 수 있습니다. 노란 띠 아래에 실제 앱 화면이 지어낸 예시 데이터로 돌아갑니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=IBM+Plex+Sans+KR:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  학교 게시판처럼 짧고 친절하게
+   IDEA   책장 앞에 붙인 '누구로 들어갈까요' 이름표
+   PICTURE 아래 전체가 실제 앱(누구로 보든 같은 자리에)
+   COLOUR/TYPE 앱과 같은 노랑 띠·먹색, Jua 제목 + IBM Plex Sans KR
+   LAYOUT 위 띠(제목·역할 고르기) + 아래 앱 화면 꽉 채움 */
+:root{color-scheme:light dark;--bar:#ffcf33;--ink:#1d1a14;--bg:light-dark(#ffffff,#17150f);--pick:#2346d8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);font:16px/1.4 "IBM Plex Sans KR",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--ink);color:#fff;padding:10px max(2vw,12px);display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+h1{font:400 22px/1.05 Jua,sans-serif;margin:0;white-space:nowrap;color:var(--bar)}
+.note{font-size:13px;font-weight:500;flex:1 1 14em;margin:0;color:#e9e3d3}
+nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+nav a{flex:none;display:inline-flex;align-items:center;min-height:40px;padding:4px 14px;border-radius:999px;border:2px solid #fff;color:#fff;background:transparent;font-weight:700;font-size:15px;text-decoration:none;white-space:nowrap}
+nav a[aria-current=page]{background:var(--bar);border-color:var(--bar);color:var(--ink)}
+nav a:focus-visible{outline:3px solid #8fa6ff;outline-offset:2px}
+iframe{flex:1;width:100%;border:0;background:var(--bg)}
+@media(max-width:600px){h1{font-size:19px}.note{display:none}nav{order:2;flex-basis:100%}header{gap:8px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>우리 학년 책장 체험판</h1>
+  <nav aria-label="누구로 볼까요">
+    <a href="#student">학생 (로그인)</a>
+    <a href="#simple">학생 (간편 기록)</a>
+    <a href="#teacher">담임</a>
+    <a href="#head">학년 부장</a>
+    <a href="#librarian">사서교사</a>
+  </nav>
+  <p class="note">지어낸 학교·학생·책으로 돌아가요. 기록하고 승인해 봐도 되고, 역할을 바꾸거나 새로고침하면 처음으로 돌아가요.</p>
+</header>
+<iframe id="app" title="앱 화면"></iframe>
+<script>
+{
+  const pages = { student: 'student.html', simple: 'simple.html', teacher: 'teacher.html', head: 'head.html', librarian: 'librarian.html' };
+  const frame = document.getElementById('app');
+  const show = () => {
+    const k = pages[location.hash.slice(1)] ? location.hash.slice(1) : 'student';
+    for (const a of document.querySelectorAll('nav a')) {
+      if (a.getAttribute('href') === '#' + k) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    if (frame.getAttribute('src') !== pages[k]) frame.setAttribute('src', pages[k]);
+  };
+  window.addEventListener('hashchange', show);
+  show();
+}
+</script>
+</body>
+</html>
